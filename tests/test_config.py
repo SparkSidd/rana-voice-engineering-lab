@@ -4,13 +4,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
 from livekit.agents import FunctionTool, TurnHandlingOptions, inference  # noqa: E402
 
 from agent.agents.receptionist import ReceptionistAgent  # noqa: E402
 from agent.config import ENDPOINTING_PROFILES, load_config  # noqa: E402
-from tools.clinic_store import ClinicStore  # noqa: E402
+from agent.tools.clinic_store import ClinicStore  # noqa: E402
 
 
 def test_default_config_values(monkeypatch):

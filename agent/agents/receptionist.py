@@ -7,14 +7,14 @@ from typing import Any, Awaitable, Callable
 
 from livekit.agents import Agent, RunContext, function_tool
 
-from tools.booking import (
+from agent.tools.booking import (
     check_availability_logic,
     create_appointment_logic,
     get_departments_logic,
 )
-from tools.clinic_info import get_clinic_information_logic
-from tools.clinic_store import ClinicStore
-from tools.escalation import escalate_to_staff_logic
+from agent.tools.clinic_info import get_clinic_information_logic
+from agent.tools.clinic_store import ClinicStore
+from agent.tools.escalation import escalate_to_staff_logic
 
 
 RECEPTIONIST_INSTRUCTIONS = """You are the voice receptionist for Northstar Medical Centre (a demonstration clinic).

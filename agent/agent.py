@@ -9,10 +9,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-# Ensure agent/ is on sys.path whether run as `python agent/agent.py` or `python -m agent.agent`
-AGENT_DIR = Path(__file__).resolve().parent
-if str(AGENT_DIR) not in sys.path:
-    sys.path.insert(0, str(AGENT_DIR))
+# Ensure repository root is on sys.path so canonical `agent.*` imports work
+# whether run as `python agent/agent.py` or `python -m agent.agent`
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 from livekit.agents import (  # noqa: E402
     AgentServer,
@@ -25,10 +26,10 @@ from livekit.agents import (  # noqa: E402
 )
 from livekit.plugins import silero  # noqa: E402
 
-from agents.receptionist import ReceptionistAgent  # noqa: E402
-from config import load_config  # noqa: E402
-from telemetry import SessionTelemetry  # noqa: E402
-from tools.clinic_store import ClinicStore  # noqa: E402
+from agent.agents.receptionist import ReceptionistAgent  # noqa: E402
+from agent.config import load_config  # noqa: E402
+from agent.telemetry import SessionTelemetry  # noqa: E402
+from agent.tools.clinic_store import ClinicStore  # noqa: E402
 
 logger = logging.getLogger("voice-engineering-lab")
 logging.basicConfig(level=logging.INFO)
@@ -233,7 +234,7 @@ async def entrypoint(ctx: JobContext) -> None:
     def on_close(ev: Any) -> None:
         spawn(telemetry.record_event("session_ended"))
         summary = telemetry.summary()
-        out_dir = AGENT_DIR.parent / "telemetry_runs"
+        out_dir = ROOT_DIR / "telemetry_runs"
         out_dir.mkdir(exist_ok=True)
         (out_dir / "latest_session.json").write_text(
             telemetry.export_json(), encoding="utf-8"
