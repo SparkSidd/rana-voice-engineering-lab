@@ -1,0 +1,12 @@
+[project]
+name = "rana-voice-engineering-lab"
+version = "1.0.0"
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.pyrefly]
+python-interpreter-path = "agent/.venv/Scripts/python.exe"
+search-path = [".", "agent"]
+project-excludes = ["agent/.venv", "frontend/node_modules"]
