@@ -2,6 +2,9 @@
 
 Real-time multilingual voice agent — independent engineering prototype prepared for RANA AI assessment.
 
+- **Public Demo URL**: https://rana-voice-engineering-lab.vercel.app (protected by server-side `RANA_DEMO_ACCESS_CODE`; obtain the demo code from the candidate)
+- **LiveKit Cloud Agent**: `northstar-receptionist` (`CA_zG8B2Km6xhcT`, region `ap-south`)
+
 ## What This Project Demonstrates
 
 - **Cascaded Streaming Voice Pipeline**: LiveKit WebRTC → Streaming STT (`deepgram/flux-general`, `multi`) → Streaming LLM (`google/gemma-4-31b-it`) → Streaming TTS (`inworld/inworld-tts-2`, voice `Meher`) → Browser playback.
