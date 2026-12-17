@@ -103,6 +103,7 @@ export const LiveConversation: React.FC<LiveConversationProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [micPermission, setMicPermission] = useState<'unknown' | 'granted' | 'denied'>('unknown');
   const [callerName, setCallerName] = useState('Evaluator');
+  const [accessCode, setAccessCode] = useState('');
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -130,7 +131,10 @@ export const LiveConversation: React.FC<LiveConversationProps> = ({
       const res = await fetch('/api/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ participantName: callerName }),
+        body: JSON.stringify({
+          participantName: callerName,
+          ...(accessCode.trim() ? { accessCode: accessCode.trim() } : {}),
+        }),
       });
       const data = (await res.json()) as TokenResponse;
       if (!res.ok || !data.token || !data.serverUrl) {
@@ -228,6 +232,22 @@ export const LiveConversation: React.FC<LiveConversationProps> = ({
                   onChange={(e) => setCallerName(e.target.value)}
                   className="w-full rounded-lg border border-zinc-800 bg-[#0d0f11] px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:border-emerald-500/60"
                   placeholder="Evaluator"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="demo-access-code"
+                  className="block text-xs font-medium text-zinc-400 mb-1"
+                >
+                  Demo Access Code
+                </label>
+                <input
+                  id="demo-access-code"
+                  type="password"
+                  value={accessCode}
+                  onChange={(e) => setAccessCode(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-800 bg-[#0d0f11] px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:border-emerald-500/60"
+                  placeholder="Required on hosted deployment"
                 />
               </div>
               <button

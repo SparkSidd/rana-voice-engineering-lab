@@ -1,8 +1,19 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
-import { AccessToken } from 'livekit-server-sdk';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { AccessToken, RoomAgentDispatch, RoomConfiguration } from 'livekit-server-sdk';
+
+const AGENT_NAME = 'northstar-receptionist';
+const MAX_BODY_BYTES = 4096;
+
+function verifyAccessCode(submitted, expected) {
+  if (typeof submitted !== 'string' || !submitted) return false;
+  const a = Buffer.from(submitted, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
 
 function stripQuotes(val) {
   const trimmed = val.trim();
@@ -98,13 +109,29 @@ const server = http.createServer(async (req, res) => {
   }
 
   let body = '';
-  for await (const chunk of req) body += chunk;
+  for await (const chunk of req) {
+    body += chunk;
+    if (Buffer.byteLength(body, 'utf8') > MAX_BODY_BYTES) {
+      res.writeHead(413);
+      res.end(JSON.stringify({ error: 'Request body too large.' }));
+      return;
+    }
+  }
   let parsed = {};
   try {
     parsed = body ? JSON.parse(body) : {};
   } catch {
     res.writeHead(400);
     res.end(JSON.stringify({ error: 'Invalid JSON' }));
+    return;
+  }
+
+  const expectedAccessCode = process.env.RANA_DEMO_ACCESS_CODE
+    ? stripQuotes(process.env.RANA_DEMO_ACCESS_CODE)
+    : '';
+  if (expectedAccessCode && !verifyAccessCode(parsed.accessCode, expectedAccessCode)) {
+    res.writeHead(401);
+    res.end(JSON.stringify({ error: 'Invalid or missing demo access code.' }));
     return;
   }
 
@@ -128,6 +155,10 @@ const server = http.createServer(async (req, res) => {
     canPublishData: true,
     roomAdmin: false,
     roomCreate: false,
+  });
+
+  token.roomConfig = new RoomConfiguration({
+    agents: [new RoomAgentDispatch({ agentName: AGENT_NAME })],
   });
 
   const jwt = await token.toJwt();

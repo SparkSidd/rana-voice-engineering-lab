@@ -1,0 +1,11 @@
+# LiveKit Cloud deployment configuration template.
+# Run `lk cloud auth` and `lk agent create` to populate your project subdomain and agent ID.
+# Do not commit real secrets here; configure runtime secrets via `lk agent update-secrets`.
+
+[project]
+# subdomain = "your-livekit-project-subdomain"
+
+[agent]
+# id = "your-livekit-agent-id"
+name = "northstar-receptionist"
+dockerfile = "Dockerfile"

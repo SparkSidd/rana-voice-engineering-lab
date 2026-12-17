@@ -1,0 +1,27 @@
+# Secrets and local environment files (never bake into container image)
+.env
+.env.*
+agent/.env
+frontend/.env
+
+# Local virtualenvs, caches, and logs
+agent/.venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+telemetry_runs/
+*.log
+
+# Frontend & node_modules
+frontend/
+node_modules/
+
+# Docs, tests, VCS, and IDE metadata
+tests/
+docs/
+.git/
+.vscode/
+README.md

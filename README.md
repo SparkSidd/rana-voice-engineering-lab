@@ -53,7 +53,7 @@ Real-time multilingual voice agent — independent engineering prototype prepare
 2. **Python Agent**:
    ```bash
    cd agent
-   .venv\Scripts\python.exe -m pip install -r requirements.txt
+   .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
    .venv\Scripts\python.exe agent.py dev
    ```
 
@@ -65,11 +65,36 @@ Real-time multilingual voice agent — independent engineering prototype prepare
    npm run dev            # Terminal 2 (port 5173)
    ```
 
+## Deployment Checklist
+
+### 1. LiveKit Cloud (Voice Agent)
+- Install LiveKit CLI (`lk`) and authenticate:
+  ```powershell
+  lk cloud auth
+  lk project list
+  ```
+- Create/register and deploy the agent from the repository root (uses `Dockerfile`, `.dockerignore`, and `livekit.toml`):
+  ```powershell
+  lk agent create
+  lk agent update-secrets --secrets-file agent/.env
+  lk agent deploy
+  lk agent status
+  ```
+
+### 2. Vercel (Frontend + `/api/token` Serverless Function)
+- Import repository in Vercel with **Root Directory** set to `frontend`.
+- Configure **server-side** environment variables in Vercel (never use `VITE_` for API keys or secrets):
+  - `LIVEKIT_URL` (`wss://your-project.livekit.cloud`)
+  - `LIVEKIT_API_KEY`
+  - `LIVEKIT_API_SECRET`
+  - `RANA_DEMO_ACCESS_CODE` (shared server-side demo access code)
+- Deploy (`vercel --prod` or Git integration). `frontend/vercel.json` preserves `/api/token` and SPA routing.
+
 ## Running Tests
 
 ```bash
 agent\.venv\Scripts\python.exe -m pytest tests/ -v
-cd frontend && npm run build
+cd frontend && npm test && npm run build
 ```
 
 ## Test & Measurement Honesty
