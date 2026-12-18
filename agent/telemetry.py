@@ -31,10 +31,22 @@ def compute_percentile(values: list[float], percentile: float) -> float | None:
     return round(sorted_vals[low] + frac * (sorted_vals[high] - sorted_vals[low]), 2)
 
 
+def metric_stats(values: list[float]) -> dict[str, Any]:
+    """Compute sample count, p50, p95, and raw samples for a single metric."""
+    rounded = [round(v, 2) for v in values]
+    return {
+        "count": len(rounded),
+        "p50_ms": compute_percentile(rounded, 50),
+        "p95_ms": compute_percentile(rounded, 95),
+        "samples_ms": rounded,
+    }
+
+
 @dataclass
 class TurnTrace:
     turn_id: int
     started_monotonic: float
+    speech_id: str | None = None
     user_transcript: str = ""
     detected_language: str = "en"
     agent_text: str = ""
@@ -75,6 +87,7 @@ class SessionTelemetry:
         self.events: list[TelemetryEvent] = []
         self.turns: list[TurnTrace] = []
         self._current_turn: TurnTrace | None = None
+        self._speech_id_to_turn: dict[str, TurnTrace] = {}
         self._turn_counter = 0
         self._speech_ended_mono: float | None = None
         self._llm_started_mono: float | None = None
@@ -102,8 +115,31 @@ class SessionTelemetry:
             return self.start_new_turn()
         return self._current_turn
 
+    def bind_speech_id(self, speech_id: str | None) -> None:
+        if not speech_id:
+            return
+        turn = self.current_turn
+        turn.speech_id = speech_id
+        self._speech_id_to_turn[speech_id] = turn
+
+    def turn_for_speech_id(self, speech_id: str | None) -> TurnTrace:
+        if speech_id and speech_id in self._speech_id_to_turn:
+            return self._speech_id_to_turn[speech_id]
+        return self.current_turn
+
     def mark_user_speech_ended(self) -> None:
         self._speech_ended_mono = time.monotonic()
+
+    def mark_stt_finalized(self) -> float | None:
+        """Fallback monotonic STT finalization delay from speech-end if EOUMetrics is unavailable."""
+        if self._speech_ended_mono is None:
+            return None
+        turn = self.current_turn
+        if turn.stt_delay_ms is not None:
+            return turn.stt_delay_ms
+        delay = round((time.monotonic() - self._speech_ended_mono) * 1000.0, 2)
+        turn.stt_delay_ms = delay
+        return delay
 
     def mark_llm_started(self) -> None:
         self._llm_started_mono = time.monotonic()
@@ -111,8 +147,11 @@ class SessionTelemetry:
     def mark_llm_first_token(self) -> float | None:
         if self._llm_started_mono is None:
             return None
+        turn = self.current_turn
+        if turn.llm_ttft_ms is not None:
+            return turn.llm_ttft_ms
         ttft = round((time.monotonic() - self._llm_started_mono) * 1000.0, 2)
-        self.current_turn.llm_ttft_ms = ttft
+        turn.llm_ttft_ms = ttft
         return ttft
 
     def mark_tts_started(self) -> None:
@@ -121,17 +160,61 @@ class SessionTelemetry:
     def mark_tts_first_audio(self) -> float | None:
         if self._tts_started_mono is None:
             return None
+        turn = self.current_turn
+        if turn.tts_ttfb_ms is not None:
+            return turn.tts_ttfb_ms
         ttfb = round((time.monotonic() - self._tts_started_mono) * 1000.0, 2)
-        self.current_turn.tts_ttfb_ms = ttfb
+        turn.tts_ttfb_ms = ttfb
         return ttfb
 
     def mark_agent_playback_started(self) -> float | None:
+        """Measure server-observed speech-end to agent-speaking state transition (not browser speaker output)."""
         if self._speech_ended_mono is None:
             return None
-        e2e = round((time.monotonic() - self._speech_ended_mono) * 1000.0, 2)
-        self.current_turn.e2e_ms = e2e
-        self.current_turn.completed = True
-        return e2e
+        turn = self.current_turn
+        if turn.e2e_ms is None:
+            turn.e2e_ms = round((time.monotonic() - self._speech_ended_mono) * 1000.0, 2)
+        turn.completed = True
+        return turn.e2e_ms
+
+    def record_eou_metrics(
+        self,
+        speech_id: str | None,
+        transcription_delay_s: float | None,
+        end_of_utterance_delay_s: float | None,
+    ) -> TurnTrace:
+        turn = self.turn_for_speech_id(speech_id)
+        if transcription_delay_s is not None and transcription_delay_s >= 0:
+            turn.stt_delay_ms = round(float(transcription_delay_s) * 1000.0, 2)
+        if end_of_utterance_delay_s is not None and end_of_utterance_delay_s >= 0:
+            turn.eot_delay_ms = round(float(end_of_utterance_delay_s) * 1000.0, 2)
+        return turn
+
+    def record_llm_metrics(
+        self,
+        speech_id: str | None,
+        ttft_s: float | None,
+        cancelled: bool = False,
+    ) -> TurnTrace | None:
+        if cancelled or ttft_s is None or ttft_s < 0:
+            return None
+        turn = self.turn_for_speech_id(speech_id)
+        if turn.llm_ttft_ms is None:
+            turn.llm_ttft_ms = round(float(ttft_s) * 1000.0, 2)
+        return turn
+
+    def record_tts_metrics(
+        self,
+        speech_id: str | None,
+        ttfb_s: float | None,
+        cancelled: bool = False,
+    ) -> TurnTrace | None:
+        if cancelled or ttfb_s is None or ttfb_s < 0:
+            return None
+        turn = self.turn_for_speech_id(speech_id)
+        if turn.tts_ttfb_ms is None:
+            turn.tts_ttfb_ms = round(float(ttfb_s) * 1000.0, 2)
+        return turn
 
     def mark_tool_started(self) -> None:
         self._tool_started_mono = time.monotonic()
@@ -142,6 +225,7 @@ class SessionTelemetry:
         dur = round((time.monotonic() - self._tool_started_mono) * 1000.0, 2)
         prev = self.current_turn.tool_call_ms or 0.0
         self.current_turn.tool_call_ms = round(prev + dur, 2)
+        self._tool_started_mono = None
         return dur
 
     def mark_interruption_detected(self) -> None:
@@ -192,7 +276,12 @@ class SessionTelemetry:
         return evt
 
     def summary(self) -> dict[str, Any]:
-        e2e_samples = [t.e2e_ms for t in self.turns if t.completed and t.e2e_ms is not None]
+        # Exclude interrupted turns from normal completed E2E latency samples
+        e2e_samples = [
+            t.e2e_ms
+            for t in self.turns
+            if t.completed and not t.interrupted and t.e2e_ms is not None
+        ]
         stt_samples = [t.stt_delay_ms for t in self.turns if t.stt_delay_ms is not None]
         eot_samples = [t.eot_delay_ms for t in self.turns if t.eot_delay_ms is not None]
         llm_samples = [t.llm_ttft_ms for t in self.turns if t.llm_ttft_ms is not None]
@@ -204,28 +293,39 @@ class SessionTelemetry:
             if t.interruption_cancel_ms is not None
         ]
 
+        metrics_map = {
+            "stt": metric_stats(stt_samples),
+            "eot": metric_stats(eot_samples),
+            "llm_ttft": metric_stats(llm_samples),
+            "tts_ttfb": metric_stats(tts_samples),
+            "tool_duration": metric_stats(tool_samples),
+            "e2e": metric_stats(e2e_samples),
+            "interruption_cancellation": metric_stats(cancel_samples),
+        }
+
         return {
             "models": {
                 "stt": self.stt_model,
                 "llm": self.llm_model,
                 "tts": self.tts_model,
             },
-            "sample_count": len(e2e_samples),
-            "e2e_p50_ms": compute_percentile(e2e_samples, 50),
-            "e2e_p95_ms": compute_percentile(e2e_samples, 95),
-            "stt_p50_ms": compute_percentile(stt_samples, 50),
-            "eot_p50_ms": compute_percentile(eot_samples, 50),
-            "llm_ttft_p50_ms": compute_percentile(llm_samples, 50),
-            "tts_ttfb_p50_ms": compute_percentile(tts_samples, 50),
-            "tool_call_p50_ms": compute_percentile(tool_samples, 50),
-            "interruption_cancel_p50_ms": compute_percentile(cancel_samples, 50),
+            "sample_count": metrics_map["e2e"]["count"],
+            "e2e_p50_ms": metrics_map["e2e"]["p50_ms"],
+            "e2e_p95_ms": metrics_map["e2e"]["p95_ms"],
+            "stt_p50_ms": metrics_map["stt"]["p50_ms"],
+            "eot_p50_ms": metrics_map["eot"]["p50_ms"],
+            "llm_ttft_p50_ms": metrics_map["llm_ttft"]["p50_ms"],
+            "tts_ttfb_p50_ms": metrics_map["tts_ttfb"]["p50_ms"],
+            "tool_call_p50_ms": metrics_map["tool_duration"]["p50_ms"],
+            "interruption_cancel_p50_ms": metrics_map["interruption_cancellation"]["p50_ms"],
+            "metrics": metrics_map,
             "turns": [
                 {
                     **asdict(t),
                     "user_transcript": redact_pii(t.user_transcript),
                     "agent_text": redact_pii(t.agent_text),
                 }
-                for t in self.turns[-30:]
+                for t in self.turns[-50:]
             ],
         }
 

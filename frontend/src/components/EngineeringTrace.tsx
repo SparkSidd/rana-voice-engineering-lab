@@ -1,6 +1,11 @@
 import React from 'react';
-import { Activity, Clock, Cpu, Layers, Zap } from 'lucide-react';
-import type { AgentPipelineState, TelemetryEvent, TelemetrySummary } from '../types/telemetry';
+import { Activity, Clock, Cpu, Download, Layers, Zap } from 'lucide-react';
+import type {
+  AgentPipelineState,
+  MetricStageStats,
+  TelemetryEvent,
+  TelemetrySummary,
+} from '../types/telemetry';
 
 interface EngineeringTraceProps {
   agentState: AgentPipelineState;
@@ -14,6 +19,18 @@ function formatMs(val: number | null | undefined): string {
   return `${Math.round(val)} ms`;
 }
 
+function downloadBlob(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+const EMPTY_STAGE: MetricStageStats = { count: 0, p50_ms: null, p95_ms: null, samples_ms: [] };
+
 export const EngineeringTrace: React.FC<EngineeringTraceProps> = ({
   agentState,
   detectedLanguage,
@@ -22,6 +39,84 @@ export const EngineeringTrace: React.FC<EngineeringTraceProps> = ({
 }) => {
   const latestTurn = summary.turns.length > 0 ? summary.turns[summary.turns.length - 1] : null;
   const targetMs = 1000;
+  const stageRows: Array<{ label: string; stats: MetricStageStats; note: string }> = [
+    {
+      label: 'STT',
+      stats: summary.metrics?.stt ?? EMPTY_STAGE,
+      note: 'Final transcript delay after speech end',
+    },
+    {
+      label: 'EOT',
+      stats: summary.metrics?.eot ?? EMPTY_STAGE,
+      note: 'End-of-utterance confirmation delay',
+    },
+    {
+      label: 'LLM TTFT',
+      stats: summary.metrics?.llm_ttft ?? EMPTY_STAGE,
+      note: 'Time to first LLM token',
+    },
+    {
+      label: 'TTS TTFB',
+      stats: summary.metrics?.tts_ttfb ?? EMPTY_STAGE,
+      note: 'Time to first TTS audio chunk',
+    },
+    {
+      label: 'Tool duration',
+      stats: summary.metrics?.tool_duration ?? EMPTY_STAGE,
+      note: 'Deterministic clinic tool execution',
+    },
+    {
+      label: 'E2E',
+      stats: summary.metrics?.e2e ?? EMPTY_STAGE,
+      note: 'Server-observed speech-end to agent speaking',
+    },
+    {
+      label: 'Interruption cancellation',
+      stats: summary.metrics?.interruption_cancellation ?? EMPTY_STAGE,
+      note: 'Barge-in detection to generation cancel',
+    },
+  ];
+
+  const handleExportJson = () => {
+    const payload = JSON.stringify(
+      { exported_at: new Date().toISOString(), summary, events },
+      null,
+      2
+    );
+    downloadBlob('rana-voice-telemetry.json', payload, 'application/json');
+  };
+
+  const handleExportCsv = () => {
+    const header = [
+      'turn_id',
+      'detected_language',
+      'stt_delay_ms',
+      'eot_delay_ms',
+      'llm_ttft_ms',
+      'tts_ttfb_ms',
+      'tool_call_ms',
+      'e2e_ms',
+      'interrupted',
+      'interruption_cancel_ms',
+      'completed',
+    ].join(',');
+    const rows = summary.turns.map((t) =>
+      [
+        t.turn_id,
+        t.detected_language,
+        t.stt_delay_ms ?? '',
+        t.eot_delay_ms ?? '',
+        t.llm_ttft_ms ?? '',
+        t.tts_ttfb_ms ?? '',
+        t.tool_call_ms ?? '',
+        t.e2e_ms ?? '',
+        t.interrupted,
+        t.interruption_cancel_ms ?? '',
+        t.completed,
+      ].join(',')
+    );
+    downloadBlob('rana-voice-turns.csv', [header, ...rows].join('\n'), 'text/csv');
+  };
 
   return (
     <div className="space-y-6">
@@ -79,6 +174,70 @@ export const EngineeringTrace: React.FC<EngineeringTraceProps> = ({
           sub={`Tool p50: ${formatMs(summary.tool_call_p50_ms)}`}
           icon={<Zap className="w-3.5 h-3.5 text-zinc-400" />}
         />
+      </div>
+
+      {/* Stage-by-Stage p50 / p95 Summary Table + Export */}
+      <div className="rounded-xl border border-zinc-800/90 bg-[#14171a] overflow-hidden">
+        <div className="px-5 py-4 border-b border-zinc-800/90 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold tracking-wide text-zinc-100 uppercase">
+              Stage-by-Stage Latency Percentiles (p50 / p95)
+            </h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              1000 ms E2E is a target goal, not an achieved measurement. E2E reflects server-observed
+              speech-end to agent-speaking transition.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-[#0d0f11] hover:border-emerald-500/50 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              Export JSON
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-[#0d0f11] hover:border-emerald-500/50 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              Export CSV
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-zinc-800 text-zinc-400 font-mono bg-[#0d0f11]">
+                <th className="py-2.5 px-4">Metric</th>
+                <th className="py-2.5 px-4">Definition</th>
+                <th className="py-2.5 px-4 text-right">Sample count</th>
+                <th className="py-2.5 px-4 text-right">p50</th>
+                <th className="py-2.5 px-4 text-right">p95</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/70">
+              {stageRows.map((row) => (
+                <tr key={row.label} className="hover:bg-zinc-900/40">
+                  <td className="py-2.5 px-4 font-medium text-zinc-100">{row.label}</td>
+                  <td className="py-2.5 px-4 text-zinc-400">{row.note}</td>
+                  <td className="py-2.5 px-4 font-mono text-right text-zinc-300">
+                    {row.stats.count}
+                  </td>
+                  <td className="py-2.5 px-4 font-mono text-right text-emerald-300">
+                    {formatMs(row.stats.p50_ms)}
+                  </td>
+                  <td className="py-2.5 px-4 font-mono text-right text-zinc-200">
+                    {formatMs(row.stats.p95_ms)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Turn-by-Turn Latency Breakdown */}

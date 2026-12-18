@@ -30,6 +30,13 @@ export interface TelemetryEvent {
   details: Record<string, unknown>;
 }
 
+export interface MetricStageStats {
+  count: number;
+  p50_ms: number | null;
+  p95_ms: number | null;
+  samples_ms: number[];
+}
+
 export interface TelemetrySummary {
   models: {
     stt: string;
@@ -45,6 +52,15 @@ export interface TelemetrySummary {
   tts_ttfb_p50_ms: number | null;
   tool_call_p50_ms: number | null;
   interruption_cancel_p50_ms: number | null;
+  metrics?: {
+    stt: MetricStageStats;
+    eot: MetricStageStats;
+    llm_ttft: MetricStageStats;
+    tts_ttfb: MetricStageStats;
+    tool_duration: MetricStageStats;
+    e2e: MetricStageStats;
+    interruption_cancellation: MetricStageStats;
+  };
   turns: TurnTrace[];
 }
 

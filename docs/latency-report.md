@@ -6,8 +6,20 @@
 - **LLM**: `google/gemma-4-31b-it`
 - **TTS**: `inworld/inworld-tts-2` (`voice="Meher"` bilingual Indian-accent default; `Ashley` English baseline)
 - **Turn Handling**: `turn_detection="stt"` (Deepgram Flux native EOT + Silero VAD), `min_endpointing_delay=0.5s`, `max_endpointing_delay=3.0s`, `min_interruption_duration=0.5s`, `interruption_mode="adaptive"`, `backchannel_boundary=(1.0, 1.0)`, `resume_false_interruption=True`, `preemptive_tts=False`
-- **Clock Domain**: Server-side `time.monotonic()` in `agent/telemetry.py` (never mixes browser and server clocks).
-- **Target E2E Latency Goal**: ~1000 ms (user stops speaking → first audible assistant response).
+- **Clock Domain**: Server-side `time.monotonic()` in `agent/telemetry.py` and LiveKit SDK `metrics_collected` events (`EOUMetrics`, `LLMMetrics`, `TTSMetrics`) bound by `speech_id` (never mixes browser and server clocks).
+- **Target E2E Latency Goal**: ~1000 ms (goal, not an achieved measurement).
+
+## Exact Metric Semantics
+
+| Metric | Start Event | End Event | Measurement Domain |
+| --- | --- | --- | --- |
+| **STT** | User stops speaking | Final transcript / `EOUMetrics.transcription_delay` | Server / SDK |
+| **EOT** | End-of-speech detected | Turn confirmed / `EOUMetrics.end_of_utterance_delay` | Server / SDK |
+| **LLM TTFT** | LLM request started | First LLM token (`LLMMetrics.ttft`, non-cancelled) | Server / SDK |
+| **TTS TTFB** | TTS synthesis started | First audio chunk (`TTSMetrics.ttfb`, non-cancelled) | Server / SDK |
+| **Tool duration** | `@function_tool` invoked | Tool JSON returned (`time.monotonic()`) | Server |
+| **E2E** | User stops speaking | Server-observed `agent_state_changed` → `speaking` (or SDK `e2e_latency`) | Server (excludes interrupted turns; not browser speaker output) |
+| **Interruption cancellation** | `overlapping_speech` detected | `SpeechHandle` done with `interrupted=True` | Server (`time.monotonic()`) |
 
 ## Measured Results
 

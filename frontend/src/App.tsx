@@ -14,11 +14,13 @@ import type {
 
 type TabKey = 'live' | 'trace' | 'evaluation';
 
+const EMPTY_STAGE = { count: 0, p50_ms: null, p95_ms: null, samples_ms: [] };
+
 const INITIAL_SUMMARY: TelemetrySummary = {
   models: {
-    stt: 'deepgram/flux-general (multi)',
+    stt: 'deepgram/flux-general-multi (multi)',
     llm: 'google/gemma-4-31b-it',
-    tts: 'inworld/inworld-tts-2',
+    tts: 'inworld/inworld-tts-2 (Meher)',
   },
   sample_count: 0,
   e2e_p50_ms: null,
@@ -29,6 +31,15 @@ const INITIAL_SUMMARY: TelemetrySummary = {
   tts_ttfb_p50_ms: null,
   tool_call_p50_ms: null,
   interruption_cancel_p50_ms: null,
+  metrics: {
+    stt: EMPTY_STAGE,
+    eot: EMPTY_STAGE,
+    llm_ttft: EMPTY_STAGE,
+    tts_ttfb: EMPTY_STAGE,
+    tool_duration: EMPTY_STAGE,
+    e2e: EMPTY_STAGE,
+    interruption_cancellation: EMPTY_STAGE,
+  },
   turns: [],
 };
 

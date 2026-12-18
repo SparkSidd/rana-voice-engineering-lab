@@ -23,6 +23,7 @@ from livekit.agents import (  # noqa: E402
     TurnHandlingOptions,
     cli,
     inference,
+    metrics,
 )
 from livekit.plugins import silero  # noqa: E402
 
@@ -146,10 +147,15 @@ async def entrypoint(ctx: JobContext) -> None:
         turn.detected_language = language
         if is_final:
             turn.user_transcript = transcript
+            stt_ms = telemetry.mark_stt_finalized()
             spawn(
                 telemetry.record_event(
                     "final_transcript_received",
-                    {"text": transcript, "language": language},
+                    {
+                        "text": transcript,
+                        "language": language,
+                        **({"stt_delay_ms": stt_ms} if stt_ms is not None else {}),
+                    },
                 )
             )
         else:
@@ -193,9 +199,10 @@ async def entrypoint(ctx: JobContext) -> None:
 
     @session.on("speech_created")
     def on_speech_created(ev: Any) -> None:
-        # Track cancellation when an interrupted speech handle is cancelled
+        # Bind speech_id to current turn and track cancellation on interruption
         handle = getattr(ev, "speech_handle", None)
         if handle is not None:
+            telemetry.bind_speech_id(getattr(handle, "id", None))
             def _on_done(done_handle: Any) -> None:
                 if getattr(done_handle, "interrupted", False):
                     cancel_ms = telemetry.mark_generation_cancelled()
@@ -208,20 +215,62 @@ async def entrypoint(ctx: JobContext) -> None:
 
             handle.add_done_callback(_on_done)
 
+    @session.on("metrics_collected")
+    def on_metrics_collected(ev: Any) -> None:
+        m = getattr(ev, "metrics", None)
+        if m is None:
+            return
+        if isinstance(m, metrics.EOUMetrics):
+            turn = telemetry.record_eou_metrics(
+                m.speech_id,
+                m.transcription_delay,
+                m.end_of_utterance_delay,
+            )
+            spawn(
+                telemetry.record_event(
+                    "eou_metrics_collected",
+                    {
+                        "stt_delay_ms": turn.stt_delay_ms,
+                        "eot_delay_ms": turn.eot_delay_ms,
+                    },
+                    turn_id=turn.turn_id,
+                )
+            )
+        elif isinstance(m, metrics.LLMMetrics):
+            turn = telemetry.record_llm_metrics(m.speech_id, m.ttft, m.cancelled)
+            if turn is not None:
+                spawn(
+                    telemetry.record_event(
+                        "llm_first_token",
+                        {"llm_ttft_ms": turn.llm_ttft_ms},
+                        turn_id=turn.turn_id,
+                    )
+                )
+        elif isinstance(m, metrics.TTSMetrics):
+            turn = telemetry.record_tts_metrics(m.speech_id, m.ttfb, m.cancelled)
+            if turn is not None:
+                spawn(
+                    telemetry.record_event(
+                        "first_audio_received",
+                        {"tts_ttfb_ms": turn.tts_ttfb_ms},
+                        turn_id=turn.turn_id,
+                    )
+                )
+
     @session.on("conversation_item_added")
     def on_conversation_item_added(ev: Any) -> None:
         item = getattr(ev, "item", None)
         if item is None:
             return
-        metrics = getattr(item, "metrics", None)
-        if isinstance(metrics, dict):
+        item_metrics = getattr(item, "metrics", None)
+        if isinstance(item_metrics, dict):
             turn = telemetry.current_turn
-            if "llm_node_ttft" in metrics and metrics["llm_node_ttft"] is not None:
-                turn.llm_ttft_ms = round(float(metrics["llm_node_ttft"]) * 1000.0, 2)
-            if "tts_node_ttfb" in metrics and metrics["tts_node_ttfb"] is not None:
-                turn.tts_ttfb_ms = round(float(metrics["tts_node_ttfb"]) * 1000.0, 2)
-            if "e2e_latency" in metrics and metrics["e2e_latency"] is not None:
-                turn.e2e_ms = round(float(metrics["e2e_latency"]) * 1000.0, 2)
+            if turn.llm_ttft_ms is None and item_metrics.get("llm_node_ttft") is not None:
+                turn.llm_ttft_ms = round(float(item_metrics["llm_node_ttft"]) * 1000.0, 2)
+            if turn.tts_ttfb_ms is None and item_metrics.get("tts_node_ttfb") is not None:
+                turn.tts_ttfb_ms = round(float(item_metrics["tts_node_ttfb"]) * 1000.0, 2)
+            if turn.e2e_ms is None and item_metrics.get("e2e_latency") is not None:
+                turn.e2e_ms = round(float(item_metrics["e2e_latency"]) * 1000.0, 2)
                 turn.completed = True
 
     @session.on("error")
